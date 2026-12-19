@@ -316,12 +316,22 @@ locals {
     }
   }
 
+  # Provider-deprecated attributes; reading them in pool outputs raises warnings
+  node_pool_deprecated_attrs = ["node_image_id", "node_image_name"]
+  instance_deprecated_attrs  = ["hostname_label", "image", "subnet_id"]
+
   # Maps of worker pool OCI resources by pool name enriched with desired/custom parameters for various modes
-  worker_node_pools         = { for k, v in oci_containerengine_node_pool.tfscaled_workers : k => merge(lookup(local.worker_pools_final, k, {}), v) }
+  worker_node_pools = { for k, v in oci_containerengine_node_pool.tfscaled_workers : k => merge(
+    lookup(local.worker_pools_final, k, {}),
+    { for a in setsubtract(keys(v), local.node_pool_deprecated_attrs) : a => v[a] },
+  ) }
   worker_virtual_node_pools = { for k, v in oci_containerengine_virtual_node_pool.workers : k => merge(lookup(local.worker_pools_final, k, {}), v) }
   worker_instance_pools     = { for k, v in merge(oci_core_instance_pool.tfscaled_workers, oci_core_instance_pool.autoscaled_workers) : k => merge(lookup(local.worker_pools_final, k, {}), v) }
   worker_cluster_networks   = { for k, v in oci_core_cluster_network.workers : k => merge(lookup(local.worker_pools_final, k, {}), v) }
-  worker_instances          = { for k, v in oci_core_instance.workers : k => merge(lookup(local.worker_pools_final, k, {}), v) }
+  worker_instances = { for k, v in oci_core_instance.workers : k => merge(
+    lookup(local.worker_pools_final, k, {}),
+    { for a in setsubtract(keys(v), local.instance_deprecated_attrs) : a => v[a] },
+  ) }
 
   # Combined map of outputs by pool name for all modes excluding 'instance' (output separately)
   worker_pools_output = merge(
