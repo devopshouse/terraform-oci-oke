@@ -134,7 +134,7 @@ variable "api_private_key_path" {
 
 variable "config_file_profile" {
   default     = "DEFAULT"
-  description = "The profile within the OCI config file to use."
+  description = "The profile within the OCI config file to use. Passed to the OCI CLI by the commands that run on the machine running Terraform. With 'DEFAULT' no profile is passed and the OCI CLI resolves its own (OCI_CLI_PROFILE or DEFAULT)."
   type        = string
 }
 

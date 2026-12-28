@@ -10,10 +10,35 @@ locals {
     for k, v in var.service_accounts : k => v
     if lookup(v, "sa_role_binding", null) != null
   }
+
+  service_account_rbac_template = "${path.module}/templates/service-account-rbac.sh.tpl"
+  service_account_rbac_vars = {
+    for k, v in merge(local.sa_with_cluster_role_bindings, local.sa_with_role_bindings) : k => {
+      sa_name              = v.sa_name
+      sa_namespace         = v.sa_namespace
+      cluster_role         = lookup(v, "sa_cluster_role", "")
+      cluster_role_binding = coalesce(lookup(v, "sa_cluster_role_binding", null), "none")
+      role                 = lookup(v, "sa_role", "")
+      role_binding         = coalesce(lookup(v, "sa_role_binding", null), "none")
+    }
+  }
+
+  service_account_objects = sort(distinct(flatten([
+    for k, v in local.service_account_rbac_vars : concat(
+      ["serviceaccount/${v.sa_namespace}/${v.sa_name}"],
+      v.cluster_role_binding != "none" ? ["clusterrolebinding//${v.cluster_role_binding}"] : [],
+      v.role_binding != "none" ? ["rolebinding/${v.sa_namespace}/${v.role_binding}"] : [],
+    )
+  ])))
+  service_account_prune_script = templatefile("${path.module}/templates/service-account-prune.sh.tpl", {
+    label_key = "terraform-oci-oke/state-id"
+    state_id  = var.state_id
+    desired   = join("\n", local.service_account_objects)
+  })
 }
 
 resource "null_resource" "service_account_crb" {
-  for_each = var.create_service_account ? local.sa_with_cluster_role_bindings : {}
+  for_each = var.create_service_account && !var.kube_exec_local ? local.sa_with_cluster_role_bindings : {}
 
   triggers = {
     service_account_name                 = each.value.sa_name
@@ -43,20 +68,9 @@ resource "null_resource" "service_account_crb" {
   }
 
   provisioner "remote-exec" {
-    inline = [
-      "kubectl get ns ${self.triggers.service_account_namespace} || kubectl create ns ${self.triggers.service_account_namespace}",
-      "kubectl create sa -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_name}",
-      "kubectl create clusterrolebinding ${self.triggers.service_account_cluster_role_binding} --clusterrole=${self.triggers.service_account_cluster_role} --serviceaccount=${self.triggers.service_account_namespace}:${self.triggers.service_account_name}"
-    ]
-  }
-
-  provisioner "remote-exec" {
-    when       = destroy
-    on_failure = continue
-    inline = [
-      "kubectl delete clusterrolebinding ${self.triggers.service_account_cluster_role_binding}",
-      "kubectl delete sa -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_name}"
-    ]
+    inline = [templatefile(local.service_account_rbac_template, merge(
+      local.service_account_rbac_vars[each.key], { role_binding = "none" }
+    ))]
   }
 
   lifecycle {
@@ -71,7 +85,7 @@ resource "null_resource" "service_account_crb" {
 }
 
 resource "null_resource" "service_account_rb" {
-  for_each = var.create_service_account ? local.sa_with_role_bindings : {}
+  for_each = var.create_service_account && !var.kube_exec_local ? local.sa_with_role_bindings : {}
 
   triggers = {
     service_account_name         = each.value.sa_name
@@ -101,22 +115,9 @@ resource "null_resource" "service_account_rb" {
   }
 
   provisioner "remote-exec" {
-    inline = [
-      "kubectl get ns ${self.triggers.service_account_namespace} || kubectl create ns ${self.triggers.service_account_namespace}",
-      "kubectl create sa -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_name}",
-      self.triggers.service_account_role != "" ?
-      "kubectl create rolebinding -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_role_binding} --role=${self.triggers.service_account_role} --serviceaccount=${self.triggers.service_account_namespace}:${self.triggers.service_account_name}" :
-      "kubectl create rolebinding -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_role_binding} --clusterrole=${self.triggers.service_account_cluster_role} --serviceaccount=${self.triggers.service_account_namespace}:${self.triggers.service_account_name}"
-    ]
-  }
-
-  provisioner "remote-exec" {
-    when       = destroy
-    on_failure = continue
-    inline = [
-      "kubectl delete rolebinding -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_role_binding}",
-      "kubectl delete sa -n ${self.triggers.service_account_namespace} ${self.triggers.service_account_name}"
-    ]
+    inline = [templatefile(local.service_account_rbac_template, merge(
+      local.service_account_rbac_vars[each.key], { cluster_role_binding = "none" }
+    ))]
   }
 
   lifecycle {
@@ -130,9 +131,40 @@ resource "null_resource" "service_account_rb" {
   }
 }
 
+# Deletes from the cluster what leaves service_accounts. Not a destroy provisioner: it would also run when switching
+# between the SSH and local modes and when the resources are replaced.
+resource "null_resource" "service_account_prune" {
+  count = var.create_service_account && !var.kube_exec_local ? 1 : 0
+
+  triggers = {
+    cluster_id = var.cluster_id
+    objects    = join(",", local.service_account_objects)
+  }
+
+  connection {
+    bastion_host        = var.use_bastion ? var.bastion_host : null
+    bastion_user        = var.use_bastion ? var.bastion_user : null
+    bastion_private_key = var.use_bastion ? var.ssh_private_key : null
+    host                = var.operator_host
+    user                = var.operator_user
+    private_key         = var.ssh_private_key
+    timeout             = "10m"
+    type                = "ssh"
+  }
+
+  provisioner "remote-exec" {
+    inline = [local.service_account_prune_script]
+  }
+
+  depends_on = [
+    null_resource.service_account_crb,
+    null_resource.service_account_rb,
+  ]
+}
+
 # Resource to get service account token for cluster role bindings
 resource "null_resource" "service_account_token_crb" {
-  for_each = var.create_service_account ? local.sa_with_cluster_role_bindings : {}
+  for_each = var.create_service_account && !var.kube_exec_local ? local.sa_with_cluster_role_bindings : {}
 
   triggers = {
     service_account_name      = each.value.sa_name
@@ -209,7 +241,7 @@ resource "null_resource" "service_account_token_crb" {
 
 # Resource to get service account token for role bindings
 resource "null_resource" "service_account_token_rb" {
-  for_each = var.create_service_account ? local.sa_with_role_bindings : {}
+  for_each = var.create_service_account && !var.kube_exec_local ? local.sa_with_role_bindings : {}
 
   triggers = {
     service_account_name      = each.value.sa_name

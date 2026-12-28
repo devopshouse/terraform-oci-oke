@@ -8,7 +8,7 @@ variable "cluster_addons" {
 }
 
 variable "cluster_addons_to_remove" {
-  description = "Map with cluster addons not created by Terraform that should be removed. This operation is performed using oci-cli and requires the operator host to be deployed."
+  description = "Map with cluster addons not created by Terraform that should be removed. This operation is performed using oci-cli on the operator host, or on the machine running Terraform when there is no operator."
   type        = any
   default     = {}
 }

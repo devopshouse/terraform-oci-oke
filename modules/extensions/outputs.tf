@@ -14,7 +14,7 @@ locals {
 
 # Resource to retrieve service account token for cluster role bindings
 resource "null_resource" "service_account_token_retrieve_crb" {
-  for_each = var.create_service_account ? local.sa_with_cluster_role_bindings : {}
+  for_each = var.create_service_account && !var.kube_exec_local ? local.sa_with_cluster_role_bindings : {}
 
   triggers = {
     always_run         = timestamp()
@@ -128,7 +128,7 @@ resource "null_resource" "service_account_token_retrieve_crb" {
 
 # Resource to retrieve service account token for role bindings
 resource "null_resource" "service_account_token_retrieve_rb" {
-  for_each = var.create_service_account ? local.sa_with_role_bindings : {}
+  for_each = var.create_service_account && !var.kube_exec_local ? local.sa_with_role_bindings : {}
 
   triggers = {
     always_run         = timestamp()
@@ -246,7 +246,8 @@ data "external" "service_account_token_crb" {
   program = sensitive(["sh", "-c", "FILEPATH='${local.sa_token_file_crb[each.key]}'; if [ -f \"$FILEPATH\" ]; then CONTENT=$(cat \"$FILEPATH\" | base64 | tr -d '\\n'); else CONTENT=\"\"; fi; echo \"{\\\"content\\\":\\\"$CONTENT\\\"}\""])
 
   depends_on = [
-    null_resource.service_account_token_retrieve_crb
+    null_resource.service_account_token_retrieve_crb,
+    null_resource.service_account_local,
   ]
 }
 
@@ -269,7 +270,8 @@ data "external" "service_account_token_rb" {
   program = sensitive(["sh", "-c", "FILEPATH='${local.sa_token_file_rb[each.key]}'; if [ -f \"$FILEPATH\" ]; then CONTENT=$(cat \"$FILEPATH\" | base64 | tr -d '\\n'); else CONTENT=\"\"; fi; echo \"{\\\"content\\\":\\\"$CONTENT\\\"}\""])
 
   depends_on = [
-    null_resource.service_account_token_retrieve_rb
+    null_resource.service_account_token_retrieve_rb,
+    null_resource.service_account_local,
   ]
 }
 
@@ -298,8 +300,16 @@ output "service_account_tokens" {
         trimspace(local.service_account_token_rb_content[k]),
         ""
       )
-    }
+    },
+    { for k, v in null_resource.service_account_token : k => v.triggers.token }
   )
   sensitive = true
 }
+
+output "kube_exec_token" {
+  description = "Token used by the local commands. Empty when they authenticate with the OCI CLI."
+  value       = local.kube_exec_token
+  sensitive   = true
+}
+
 

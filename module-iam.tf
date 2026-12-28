@@ -38,7 +38,7 @@ locals {
 
   create_iam_operator_policy = anytrue([
     var.create_iam_operator_policy == "always",
-    var.create_iam_operator_policy == "auto" && local.operator_enabled
+    var.create_iam_operator_policy == "auto" && local.operator_enabled && !local.kube_exec_local
   ])
 
   create_iam_kms_policy = anytrue([

@@ -5,3 +5,7 @@ This sub-module provides helper resources including node readiness checks, OCIR 
 ## Usage
 
 Refer to the [Utilities section](../../docs/terraformoptions.md#utilities) of the module documentation.
+
+## Where the commands run
+
+The commands of the utilities run over SSH on the operator, or on the machine running Terraform when `create_operator = false` and `operator_private_ip` is not set. See [Running without an operator](../../docs/terraformoptions.md#running-without-an-operator).

@@ -12,6 +12,14 @@ variable "cluster_private_endpoint" { type = string }
 variable "cluster_compartment_id" { type = string }
 variable "vcn_compartment_id" { type = string }
 
+# Local execution
+variable "kube_exec_local" { type = bool }
+variable "kube_exec_script" { type = string }
+variable "kube_exec_kube_endpoint" { type = string }
+variable "kube_exec_oci_profile" { type = string }
+variable "kube_exec_server" { type = string }
+variable "kube_exec_ca" { type = string }
+
 # Connection
 variable "bastion_host" { type = string }
 variable "bastion_user" { type = string }

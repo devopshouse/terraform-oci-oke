@@ -166,7 +166,7 @@ module "network" {
   create_nat_gateway           = local.create_nat_gateway
   enable_dual_stack_defaults   = local.enable_dual_stack_defaults
   nsgs                         = var.nsgs
-  create_operator              = local.operator_enabled
+  create_operator              = local.operator_enabled && !local.kube_exec_local
   drg_attachments              = var.drg_attachments
   enable_waf                   = var.enable_waf
   ig_route_table_id            = local.ig_route_table_id

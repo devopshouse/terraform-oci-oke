@@ -5,6 +5,19 @@
 variable "region" { type = string }
 variable "worker_pools" { type = any }
 
+# Local execution
+variable "cluster_id" { type = string }
+variable "kube_exec_local" { type = bool }
+variable "kube_exec_script" { type = string }
+variable "kube_exec_kube_endpoint" { type = string }
+variable "kube_exec_oci_profile" { type = string }
+variable "kube_exec_server" { type = string }
+variable "kube_exec_ca" { type = string }
+variable "kube_exec_token" {
+  type      = string
+  sensitive = true
+}
+
 # Connection
 variable "bastion_host" { type = string }
 variable "bastion_user" { type = string }

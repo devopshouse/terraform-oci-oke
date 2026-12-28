@@ -19,7 +19,8 @@
 
 1. `git` is installed.
 2. An SSH client is installed.
-3. Terraform 1.3.0+ is installed.
+3. Terraform 1.4.0+ is installed.
+4. With `create_operator = false`, `bash`, `kubectl`, `helm` and `oci` are installed. See [Running without an operator](./terraformoptions.md#running-without-an-operator).
 
 See [Pre-requisites](./prerequisites.md) for detailed setup instructions.
 
@@ -135,6 +136,8 @@ output_detail = true
 ### Connect to the cluster
 
 #### Via the operator host
+
+Requires `create_operator = true`.
 
 1. SSH to the operator through the bastion:
 

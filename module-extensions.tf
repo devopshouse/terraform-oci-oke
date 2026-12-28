@@ -9,6 +9,20 @@ locals {
       null
     )
   )
+
+  # Without an operator, kubectl, helm and oci commands run on the machine running Terraform.
+  kube_exec_local         = !var.create_operator && coalesce(var.operator_private_ip, "none") == "none"
+  kube_exec_script        = "${path.module}/scripts/kube-exec.sh"
+  kube_exec_kube_endpoint = local.public_endpoint_available ? "PUBLIC_ENDPOINT" : "PRIVATE_ENDPOINT"
+  kube_exec_oci_profile   = coalesce(var.config_file_profile, "DEFAULT") == "DEFAULT" ? "" : var.config_file_profile
+
+  # Server and CA of the same endpoint used by the OCI CLI; server_url always targets the private one.
+  kube_exec_cluster = try(yamldecode(local.public_endpoint_available
+    ? one(data.oci_containerengine_cluster_kube_config.public[*].content)
+    : one(data.oci_containerengine_cluster_kube_config.private[*].content)
+  ).clusters[0].cluster, {})
+  kube_exec_server = try(local.kube_exec_cluster["server"], "")
+  kube_exec_ca     = try(local.kube_exec_cluster["certificate-authority-data"], "")
 }
 
 module "extensions" {
@@ -26,6 +40,14 @@ module "extensions" {
   cluster_private_endpoint = local.cluster_private_endpoint
   cluster_compartment_id   = local.compartment_id
   vcn_compartment_id       = coalesce(var.network_compartment_id, local.compartment_id)
+
+  # Local execution
+  kube_exec_local         = local.kube_exec_local
+  kube_exec_script        = local.kube_exec_script
+  kube_exec_kube_endpoint = local.kube_exec_kube_endpoint
+  kube_exec_oci_profile   = local.kube_exec_oci_profile
+  kube_exec_server        = local.kube_exec_server
+  kube_exec_ca            = local.kube_exec_ca
 
   # Bastion/operator connection
   ssh_private_key   = sensitive(local.ssh_private_key)

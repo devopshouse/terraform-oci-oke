@@ -15,7 +15,7 @@ You can proceed to the [Quick Start guide](https://github.com/oracle-terraform-m
 
 ### Install Terraform
 
-Start by installing Terraform and configuring your path. You need version 1.3.0+.
+Start by installing Terraform and configuring your path. You need version 1.4.0+.
 
 #### Installing Terraform on Oracle Linux
 
@@ -31,7 +31,7 @@ brew install terraform
 
 #### Manual Installation
 
-1. Open your browser and navigate to the [Terraform download page](https://www.terraform.io/downloads.html). You need version 1.3.0+.
+1. Open your browser and navigate to the [Terraform download page](https://www.terraform.io/downloads.html). You need version 1.4.0+.
 2. Download the appropriate version for your operating system.
 3. Extract the contents of the compressed file and copy the `terraform` binary to a location that is in your path.
 

@@ -11,6 +11,16 @@ module "utilities" {
   expected_node_count  = local.worker_count_expected
   worker_pools         = one(module.workers[*].worker_pools)
 
+  # Local execution
+  cluster_id              = local.cluster_id
+  kube_exec_local         = local.kube_exec_local
+  kube_exec_script        = local.kube_exec_script
+  kube_exec_kube_endpoint = local.kube_exec_kube_endpoint
+  kube_exec_oci_profile   = local.kube_exec_oci_profile
+  kube_exec_server        = local.kube_exec_server
+  kube_exec_ca            = local.kube_exec_ca
+  kube_exec_token         = length(module.extensions) > 0 ? module.extensions[0].kube_exec_token : ""
+
   # Bastion/operator connection
   ssh_private_key = sensitive(local.ssh_private_key)
   bastion_host    = local.bastion_public_ip

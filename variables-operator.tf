@@ -3,7 +3,7 @@
 
 variable "create_operator" {
   default     = true
-  description = "Whether to create an operator server in a private subnet."
+  description = "Whether to create an operator server in a private subnet. When false and operator_private_ip is not set, the kubectl, helm and oci commands of the module run on the machine running Terraform, which needs these tools and a route to the control plane."
   type        = bool
 }
 

@@ -60,7 +60,7 @@ Configuration Terraform Options:
 | `api_private_key` | OCI API private key contents. Sensitive. | string | `null` |
 | `api_private_key_password` | Password for the OCI API private key. Sensitive. | string | `null` |
 | `api_private_key_path` | Path to the OCI API private key file. | string | `null` |
-| `config_file_profile` | OCI CLI config file profile name for authentication. | string | `"DEFAULT"` |
+| `config_file_profile` | OCI CLI config file profile name for authentication. Also used by the commands that [run without an operator](#running-without-an-operator). | string | `"DEFAULT"` |
 | `create_iam_resources` | Whether to create IAM dynamic groups and policies. | `true` / `false` | `false` |
 | `create_iam_autoscaler_policy` | Create IAM policy for cluster autoscaler. | `"never"` / `"auto"` / `"always"` | `"auto"` |
 | `create_iam_kms_policy` | Create IAM policy for KMS encryption. | `"never"` / `"auto"` / `"always"` | `"auto"` |
@@ -321,7 +321,7 @@ oidc_token_authentication_config  = {
 | Parameter | Description | Values | Default |
 | --- | --- | --- | --- |
 | `cluster_addons` | Map of cluster addons to enable. Each addon supports `remove_addon_resources_on_delete`, `override_existing`, and `configurations`. | any | `{}` |
-| `cluster_addons_to_remove` | Map of cluster addons to remove. Each entry supports `remove_k8s_resources`. | any | `{}` |
+| `cluster_addons_to_remove` | Map of cluster addons to remove. Each entry supports `remove_k8s_resources` and `custom_commands`. Uses the OCI CLI on the operator, or on the machine running Terraform when there is [no operator](#running-without-an-operator). | any | `{}` |
 
 Example:
 
@@ -589,7 +589,7 @@ The operator instance provides an environment within the VCN from which the OKE 
 
 | Parameter | Description | Values | Default |
 | --- | --- | --- | --- |
-| `create_operator` | Whether to create an operator host. | `true` / `false` | `true` |
+| `create_operator` | Whether to create an operator host. See [Running without an operator](#running-without-an-operator). | `true` / `false` | `true` |
 | `operator_availability_domain` | Availability domain for the operator. Defaults to first available. | string | `null` |
 | `operator_cloud_init` | Cloud-init MIME parts for custom operator initialization. | list(map(string)) | `[]` |
 | `operator_nsg_ids` | Additional NSG IDs for the operator. | list(string) | `[]` |
@@ -642,6 +642,52 @@ operator_shape = {
   baseline_ocpu_utilization = 100
 }
 ```
+
+### Running without an operator
+
+Extensions, service accounts, `cluster_addons_to_remove` and the utilities run `kubectl`, `helm` and `oci` commands:
+
+| `create_operator` | `operator_private_ip` | Where the commands run |
+| --- | --- | --- |
+| `true` | any | Created operator, over SSH |
+| `false` | set | Existing operator, over SSH |
+| `false` | not set | Machine running Terraform |
+
+Without an operator, the module does not create the operator NSG, nor its subnet and IAM policy when they are set to `"auto"`.
+
+The machine running Terraform needs:
+
+- `bash` and `kubectl` in the `PATH`, and `helm` for the extensions installed with it.
+- `oci`, with a credential that is `cluster-admin` in the cluster, for the operations listed below.
+- A route to the control plane endpoint, allowed by `control_plane_allowed_cidrs`. The public endpoint is used when it is available.
+
+The current context of the machine is never used: each command gets a temporary kubeconfig, removed at the end.
+
+The OCI CLI is only needed to create or read the service accounts (once per cluster), to delete the ones removed from `service_accounts`, to remove cluster add-ons (once per add-on) and to read `ocir_secret_id` (every apply). Everything else authenticates with the token of the first entry of `service_accounts` that has `sa_cluster_role = "cluster-admin"` and `sa_cluster_role_binding`. Without such an entry, every command uses the OCI CLI.
+
+`config_file_profile` is passed to the OCI CLI as `--profile`. With `"DEFAULT"`, no profile is passed and the OCI CLI resolves its own (`OCI_CLI_PROFILE` or `DEFAULT`).
+
+The service account token is stored in the Terraform state. Terraform suppresses the output of the commands that receive it, and shows it only when they fail.
+
+To switch an existing cluster to `create_operator = false`, apply in two steps. The workers depend on the IAM module, so a single apply plans an update of every node pool with values known only after apply:
+
+```bash
+terraform apply -target=module.iam -target=module.network -target=module.operator
+terraform apply
+```
+
+The existing service accounts and their tokens are kept.
+
+To rotate the token:
+
+1. Delete the secret `<sa_name>-token-secret` in the namespace of the service account. The old token stops working immediately, for every consumer.
+2. Create the secret again and read the new token:
+
+   ```bash
+   terraform apply -replace='module.extensions[0].null_resource.service_account_local["<key>"]'
+   ```
+
+3. Apply the configurations that consume the `service_account_tokens` output.
 
 ## Extensions
 
@@ -773,6 +819,12 @@ operator_shape = {
 | `argocd_helm_values_files` | List of Helm values files. | list(string) | `[]` |
 
 ### Service Accounts
+
+Removing an entry from `service_accounts` deletes its bindings and its service account from the cluster, which revokes its tokens. The module labels what it manages with `terraform-oci-oke/state-id` and only deletes objects with that label and the `state_id` of the configuration; objects that already existed are labelled on the first apply. Namespaces are kept.
+
+To revoke every service account, set `service_accounts = {}` and keep `create_service_account = true`. With `create_service_account = false`, or when the module is destroyed, the service accounts stay in the cluster.
+
+When a binding already exists with another role or without the service account as a subject, the apply fails and leaves it unchanged. To change the role of an entry, delete its binding and apply again.
 
 | Parameter | Description | Values | Default |
 | --- | --- | --- | --- |
